@@ -63,6 +63,23 @@ describe('parseEbirdCsv', () => {
     expect(d.observations[0].count).toBeNull();
   });
 
+  it('keeps intergrades and subspecies-group slashes, skips species slashes and hybrids', () => {
+    const h = 'Submission ID,Common Name,Scientific Name,Taxonomic Order,Location ID,Latitude,Longitude,Date';
+    const d = parseEbirdCsv(
+      [
+        h,
+        'S1,Northern Flicker (Yellow-shafted x Red-shafted),Colaptes auratus auratus x cafer,1,L1,1,2,2023-05-01',
+        'S1,White Wagtail (alba/dukhunensis),Motacilla alba alba/dukhunensis,2,L1,1,2,2023-05-01',
+        'S1,Herring x Lesser Black-backed Gull (hybrid),Larus argentatus x fuscus,3,L1,1,2,2023-05-01',
+        'S1,Herring/Great Black-backed Gull,Larus argentatus/marinus,4,L1,1,2,2023-05-01',
+      ].join('\n'),
+      'a.csv',
+    );
+    expect(Object.keys(d.species).sort()).toEqual(['Colaptes auratus', 'Motacilla alba']);
+    expect(d.species['Colaptes auratus'].commonName).toBe('Northern Flicker');
+    expect(d.skippedNonSpecies).toBe(2);
+  });
+
   it('throws on missing columns', () => {
     expect(() => parseEbirdCsv('a,b\n1,2', 'x.csv')).toThrow(/Missing columns/);
   });

@@ -4,7 +4,7 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, LngLatBoundsLike, MapLayerMouseEvent } from 'maplibre-gl';
 import type * as GeoJSON from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { dataset, selection, select } from '../ui/state';
+import { dataset, selection, select, type Selection } from '../ui/state';
 import { locationsInRegion } from '../data/query';
 import type { Dataset, Location } from '../data/types';
 
@@ -42,21 +42,27 @@ function bounds(locs: Location[]): LngLatBoundsLike | null {
   return [[w, s], [e, n]];
 }
 
-/** Locations that the current selection narrows the map to (null = show all). */
-function visibleLocations(ds: Dataset): Location[] {
-  const sel = selection.value;
+/** Which subset of locations a selection narrows the map to; 'all' when it does not filter. */
+function filterKey(sel: Selection | null): string {
+  if (sel?.kind === 'species') return `species:${sel.key}`;
+  if (sel?.kind === 'region') return `region:${sel.code}`;
+  return 'all';
+}
+
+/** Locations that the current selection narrows the map to. */
+function visibleLocations(ds: Dataset, sel: Selection | null): Location[] {
   const all = Object.values(ds.locations);
-  if (!sel) return all;
-  if (sel.kind === 'species') {
+  if (sel?.kind === 'species') {
     const sp = ds.species[sel.key];
     return sp ? sp.locationIds.map((id) => ds.locations[id]).filter(Boolean) : all;
   }
-  if (sel.kind === 'region') return locationsInRegion(ds, sel.code);
+  if (sel?.kind === 'region') return locationsInRegion(ds, sel.code);
   return all;
 }
 
-function panelPadding(): maplibregl.PaddingOptions {
+function panelPadding(panelOpen: boolean): maplibregl.PaddingOptions {
   const mobile = window.matchMedia('(max-width: 720px)').matches;
+  if (!panelOpen) return { top: 80, bottom: 40, left: 40, right: 40 };
   return mobile
     ? { top: 80, bottom: Math.round(window.innerHeight * 0.5), left: 40, right: 40 }
     : { top: 80, bottom: 40, left: 440, right: 60 };
@@ -78,6 +84,7 @@ export function MapView() {
 
     let counts = new Map<string, number>();
     let lastDs: Dataset | null = null;
+    let shownKey = '';
 
     map.on('load', () => {
       map.addSource('locs', {
@@ -151,26 +158,37 @@ export function MapView() {
         const sel = selection.value;
         if (!ds) {
           (map.getSource('locs') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
+          (map.getSource('sel') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
+          lastDs = null;
+          shownKey = '';
           return;
         }
-        if (ds !== lastDs) {
+        const dsChanged = ds !== lastDs;
+        if (dsChanged) {
           counts = speciesCountByLocation(ds);
           lastDs = ds;
         }
-        const locs = visibleLocations(ds);
-        (map.getSource('locs') as GeoJSONSource).setData(toGeoJSON(locs, counts));
+        // Only rebuild the clustered source (and refit) when the filtered set changes, so
+        // opening a location, the life list or settings does not reset the map.
+        const key = filterKey(sel);
+        const filterChanged = dsChanged || key !== shownKey;
+        shownKey = key;
+        const locs = filterChanged ? visibleLocations(ds, sel) : null;
+        if (locs) (map.getSource('locs') as GeoJSONSource).setData(toGeoJSON(locs, counts));
 
         const selLoc = sel?.kind === 'location' ? ds.locations[sel.id] : undefined;
         (map.getSource('sel') as GeoJSONSource).setData(
           selLoc ? toGeoJSON([selLoc], counts) : { type: 'FeatureCollection', features: [] },
         );
 
-        const padding = panelPadding();
+        // easeTo({padding}) makes the padding persistent, so fitBounds must replace it
+        // (absolutePadding) rather than add to it, or the padding doubles after a location click.
+        const padding = panelPadding(sel !== null);
         if (selLoc) {
           map.easeTo({ center: [selLoc.lng, selLoc.lat], zoom: Math.max(map.getZoom(), 11), padding });
-        } else {
+        } else if (locs) {
           const b = bounds(locs);
-          if (b) map.fitBounds(b, { padding, maxZoom: 11, duration: sel ? 800 : 0 });
+          if (b) map.fitBounds(b, { padding, absolutePadding: true, maxZoom: 11, duration: dsChanged ? 0 : 800 });
         }
       });
       map.once('remove', dispose);

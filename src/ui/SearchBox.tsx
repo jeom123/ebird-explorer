@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { dataset, regions, select, settings } from './state';
 import { infoCache } from './useSpeciesInfo';
 import { countryName, plural } from './format';
+import { displayName } from '../enrich/enrich';
 
 type Hit =
   | { kind: 'species'; key: string; title: string; sub: string; score: number }
@@ -13,8 +14,8 @@ function norm(s: string): string {
   return s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 }
 
-function score(hay: string, q: string): number {
-  const h = norm(hay);
+/** hay must already be normalised with norm(). */
+function score(h: string, q: string): number {
   if (h === q) return 100;
   if (h.startsWith(q)) return 80;
   if (h.split(/[\s\-–,()]+/).some((w) => w.startsWith(q))) return 60;
@@ -31,17 +32,27 @@ export function SearchBox() {
   const cache = infoCache.value;
   const langs = settings.value.languages;
 
+  // Normalise once per dataset, not for every name on every keystroke (5k+ locations).
+  const index = useMemo(() => {
+    if (!ds) return null;
+    return {
+      species: Object.values(ds.species).map((sp) => ({ sp, names: [norm(sp.commonName), norm(sp.key)] })),
+      locations: Object.values(ds.locations).map((l) => ({ l, name: norm(l.name) })),
+    };
+  }, [ds]);
+
   const hits = useMemo<Hit[]>(() => {
     const nq = norm(q.trim());
-    if (!ds || nq.length < 2) return [];
+    if (!ds || !index || nq.length < 2) return [];
     const out: Hit[] = [];
-    for (const sp of Object.values(ds.species)) {
-      const names = [sp.commonName, sp.key, ...langs.map((l) => cache[sp.key]?.names[l]).filter(Boolean)] as string[];
-      const s = Math.max(...names.map((n) => score(n, nq)));
-      if (s) out.push({ kind: 'species', key: sp.key, title: sp.commonName, sub: sp.key, score: s + 5 });
+    for (const { sp, names } of index.species) {
+      const translated = langs.map((l) => cache[sp.key]?.names[l]).filter(Boolean).map((n) => norm(n!));
+      const s = Math.max(...names.map((n) => score(n, nq)), ...translated.map((n) => score(n, nq)));
+      const title = displayName(cache[sp.key], langs[0] ?? 'en', sp.commonName);
+      if (s) out.push({ kind: 'species', key: sp.key, title, sub: sp.key, score: s + 5 });
     }
     for (const r of regions.value) {
-      const s = Math.max(score(r.name, nq), score(r.code, nq));
+      const s = Math.max(score(norm(r.name), nq), score(norm(r.code), nq));
       if (s)
         out.push({
           kind: 'region',
@@ -51,12 +62,12 @@ export function SearchBox() {
           score: s + 3,
         });
     }
-    for (const l of Object.values(ds.locations)) {
-      const s = score(l.name, nq);
+    for (const { l, name } of index.locations) {
+      const s = score(name, nq);
       if (s) out.push({ kind: 'location', id: l.id, title: l.name, sub: `${l.county ? l.county + ', ' : ''}${l.regionCode}`, score: s });
     }
     return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, 30);
-  }, [q, ds, cache, langs.join(',')]);
+  }, [q, ds, index, cache, langs.join(',')]);
 
   function choose(h: Hit) {
     if (h.kind === 'species') select({ kind: 'species', key: h.key });

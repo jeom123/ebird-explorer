@@ -11,6 +11,7 @@ export function App() {
   useEffect(() => {
     loadDataset()
       .then((ds) => { if (ds) dataset.value = ds; })
+      .catch(() => { /* IndexedDB unavailable: start empty */ })
       .finally(() => setLoading(false));
   }, []);
   const ds = dataset.value;

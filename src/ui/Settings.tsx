@@ -29,9 +29,9 @@ export function SettingsPanel() {
     if (!file) return;
     try {
       const next = await parseEbirdFile(file, file.name);
-      await saveDataset(next);
       select(null);
       dataset.value = next;
+      saveDataset(next).catch(() => alert('Your data could not be saved in this browser and must be imported again next time.'));
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e));
     }

@@ -22,6 +22,7 @@ export const regions = computed<RegionInfo[]>(() =>
 
 export function select(next: Selection | null) {
   const cur = selection.value;
+  if (cur && next && JSON.stringify(cur) === JSON.stringify(next)) return; // re-selecting: no history entry
   if (cur && next) history.value = [...history.value.slice(-30), cur];
   if (!next) history.value = [];
   selection.value = next;

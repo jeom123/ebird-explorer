@@ -14,9 +14,10 @@ export function Upload() {
     setErr(null);
     try {
       const ds = await parseEbirdFile(file, file.name);
-      await saveDataset(ds);
       select(null);
       dataset.value = ds;
+      // Saving can fail (quota, private browsing); the data is still usable this session.
+      saveDataset(ds).catch(() => alert('Your data could not be saved in this browser and must be imported again next time.'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {

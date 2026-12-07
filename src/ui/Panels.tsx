@@ -20,7 +20,7 @@ export function Panel() {
         {history.value.length > 0 && <button class="icon-btn" onClick={() => select(null)} aria-label="Close">×</button>}
       </div>
       <div class="panel-body">
-        {sel.kind === 'species' && <SpeciesPanel ds={ds} speciesKey={sel.key} />}
+        {sel.kind === 'species' && <SpeciesPanel key={sel.key} ds={ds} speciesKey={sel.key} />}
         {sel.kind === 'location' && <LocationPanel ds={ds} id={sel.id} />}
         {sel.kind === 'region' && <RegionPanel ds={ds} code={sel.code} />}
         {sel.kind === 'lifelist' && <LifeList ds={ds} />}
@@ -47,10 +47,13 @@ function Stats({ items }: { items: [string, string | number][] }) {
   );
 }
 
+const SIGHTINGS_PAGE = 200;
+
 function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
   const sp = ds.species[speciesKey];
   const sightings = useMemo(() => sightingsOfSpecies(ds, speciesKey), [ds, speciesKey]);
   const [mode, setMode] = useState<'places' | 'dates'>('places');
+  const [limit, setLimit] = useState(SIGHTINGS_PAGE);
   const byLoc = useMemo(() => {
     const m = new Map<string, { loc: Location; n: number; last: string; total: number }>();
     for (const s of sightings) {
@@ -63,7 +66,9 @@ function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
   }, [sightings]);
   if (!sp) return <p class="muted">Species not found.</p>;
   const countries = new Set(byLoc.map((l) => l.loc.countryCode));
-  const maxCount = Math.max(0, ...sightings.map((s) => s.observation.count ?? 0));
+  // A loop, not Math.max(...arr): spreading thousands of sightings can overflow the call stack.
+  let maxCount = 0;
+  for (const s of sightings) if ((s.observation.count ?? 0) > maxCount) maxCount = s.observation.count!;
   return (
     <>
       <SpeciesHero sp={sp} />
@@ -96,8 +101,16 @@ function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
         </div>
       ) : (
         <div class="list">
-          {sightings.map((s, i) => (
-            <button key={s.observation.checklistId + i} class="row" onClick={() => select({ kind: 'location', id: s.location.id })}>
+          {sightings.slice(0, limit).map((s, i) => (
+            // A div, not a button: the eBird link inside must not be nested in a <button>.
+            <div
+              key={s.observation.checklistId + i}
+              class="row"
+              role="button"
+              tabIndex={0}
+              onClick={() => select({ kind: 'location', id: s.location.id })}
+              onKeyDown={(e) => { if (e.key === 'Enter') select({ kind: 'location', id: s.location.id }); }}
+            >
               <span class="date">
                 <b>{fmtDate(s.observation.date)}</b>
                 {s.observation.time && <small>{s.observation.time}</small>}
@@ -111,8 +124,13 @@ function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
                 </span>
               </span>
               <a class="meta ext" href={`https://ebird.org/checklist/${s.observation.checklistId}`} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>eBird ↗</a>
-            </button>
+            </div>
           ))}
+          {sightings.length > limit && (
+            <button class="btn more" onClick={() => setLimit(limit + SIGHTINGS_PAGE)}>
+              Show more ({(sightings.length - limit).toLocaleString('en')} left)
+            </button>
+          )}
         </div>
       )}
     </>

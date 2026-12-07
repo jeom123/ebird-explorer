@@ -42,8 +42,23 @@ function release() {
   else active--
 }
 
+// iNaturalist asks API clients to stay at or below ~60 requests/minute (hard limit 100).
+const MIN_INTERVAL_MS: Record<string, number> = { 'api.inaturalist.org': 1000 }
+const nextSlot = new Map<string, number>()
+
+async function throttle(url: string) {
+  const host = new URL(url).host
+  const interval = MIN_INTERVAL_MS[host]
+  if (!interval) return
+  const now = Date.now()
+  const at = Math.max(now, nextSlot.get(host) ?? 0)
+  nextSlot.set(host, at + interval)
+  if (at > now) await new Promise((r) => setTimeout(r, at - now))
+}
+
 /** Fetch JSON; returns undefined on any failure (never throws). */
 async function fetchJson(url: string): Promise<any | undefined> {
+  await throttle(url)
   await acquire()
   try {
     const res = await fetch(url, { headers: { Accept: 'application/json' } })
@@ -65,9 +80,10 @@ interface WikidataResult {
 }
 
 async function wikidata(sci: string, langs: string[]): Promise<WikidataResult> {
+  // The value must be quoted: unquoted, the space ends the keyword and "major" becomes a text term.
   const search = await fetchJson(
     'https://www.wikidata.org/w/api.php?action=query&list=search&format=json&origin=*&srlimit=3&srsearch=' +
-      encodeURIComponent(`haswbstatement:P225=${sci}`),
+      encodeURIComponent(`haswbstatement:"P225=${sci}"`),
   )
   if (!search) return { ok: false, labels: {} }
   const ids: string[] = (search.query?.search ?? []).map((s: any) => s.title)
@@ -269,6 +285,9 @@ async function load(key: string, englishName: string, languages: string[]): Prom
   return entry.info
 }
 
+/** Wikidata labels are often lower case ("talgoxe"); names are shown on their own, so capitalise. */
 export function displayName(info: SpeciesInfo | undefined, lang: string, fallback: string): string {
-  return info?.names[lang] || fallback
+  const n = info?.names[lang]
+  if (!n) return fallback
+  return n.charAt(0).toLocaleUpperCase(lang) + n.slice(1)
 }

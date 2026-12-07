@@ -77,11 +77,16 @@ function parseRegion(raw: string): { regionCode: string; countryCode: string } {
 }
 
 function isNonSpecies(sci: string, common: string): boolean {
+  const words = sci.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 2) return true;
   if (/ sp\.?(\s|$)/i.test(sci) || / sp\.?(\s|$)/i.test(common)) return true;
-  if (sci.includes('/') || common.includes('/')) return true;
-  if (/ [x×] /i.test(sci)) return true;
+  // Slash between species ("Larus argentatus/marinus"). A slash after the species epithet is a
+  // subspecies-group slash ("Motacilla alba alba/dukhunensis") and counts for the species.
+  if (words[0].includes('/') || words[1].includes('/')) return true;
+  // Hybrid ("Larus argentatus x fuscus"). An x after the subspecies is an intergrade
+  // ("Colaptes auratus auratus x cafer") and counts for the species.
+  if (words[2] === 'x' || words[2] === '×' || /\(hybrid\)/i.test(common)) return true;
   if (/domestic type/i.test(sci) || /domestic type/i.test(common)) return true;
-  if (sci.trim().split(/\s+/).filter(Boolean).length < 2) return true;
   return false;
 }
 
@@ -214,10 +219,13 @@ export function parseEbirdCsv(text: string, fileName: string): Dataset {
 
   for (const key of Object.keys(species)) species[key].locationIds = [...speciesLocs[key]];
 
+  // No string building in the comparator: this runs ~n log n times on 100k+ rows.
   observations.sort((a, b) => {
-    const ka = `${a.date} ${a.time ?? '00:00'}`;
-    const kb = `${b.date} ${b.time ?? '00:00'}`;
-    return ka < kb ? -1 : ka > kb ? 1 : a.taxonOrder - b.taxonOrder;
+    if (a.date !== b.date) return a.date < b.date ? -1 : 1;
+    const ta = a.time ?? '00:00';
+    const tb = b.time ?? '00:00';
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return a.taxonOrder - b.taxonOrder;
   });
 
   if (observations.length === 0 && skippedNonSpecies === 0) {
