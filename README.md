@@ -41,3 +41,7 @@ Pushes to `main` build and deploy to GitHub Pages via `.github/workflows/deploy.
 
 Any static web host works too (needs HTTPS): upload the contents of `dist/`. `public/.htaccess`
 sets the right MIME types on Apache hosts.
+
+## License
+Code: [MIT](LICENSE). Third-party data keeps its own terms: boundaries from Natural Earth (public domain),
+map tiles © OpenStreetMap contributors (ODbL) via OpenFreeMap, and bird photos under the CC licence shown with each photo.
