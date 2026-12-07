@@ -69,7 +69,7 @@ export function SettingsPanel() {
           <div class="btn-row">
             <label class="btn">
               Import a newer export
-              <input type="file" accept=".zip,.csv" hidden onChange={(e) => replace((e.target as HTMLInputElement).files?.[0])} />
+              <input type="file" hidden onChange={(e) => replace((e.target as HTMLInputElement).files?.[0])} />
             </label>
             <button class="btn danger" onClick={clear}>Remove data</button>
           </div>

@@ -33,7 +33,7 @@ export default defineConfig({
           { src: 'maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         file_handlers: [
-          { action: './', accept: { 'application/zip': ['.zip'], 'text/csv': ['.csv'] } },
+          { action: './', accept: { 'application/zip': ['.zip'], 'text/csv': ['.csv'], 'text/comma-separated-values': ['.csv'] } },
         ],
       },
       workbox: {
