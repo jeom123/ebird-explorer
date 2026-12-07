@@ -3,5 +3,7 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Relative base so the build works on GitHub Pages (/ebird-explorer/) and at a domain root.
+  base: './',
   plugins: [preact()],
 })

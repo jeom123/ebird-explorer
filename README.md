@@ -10,6 +10,8 @@ Everything runs in the browser. Your data is stored locally (IndexedDB) and neve
 - Click a location, region or country to see every species you have seen there.
 - Click a species to see every place and every occasion you saw it, with links to the checklists.
 - Species cards with names in 1–2 chosen languages, scientific name, sighting stats and a freely licensed photo (iNaturalist / Wikimedia Commons, CC0 / CC BY / CC BY-SA, credited).
+- Click a country on the map (or a region when zoomed in) to list its species. Boundaries: Natural Earth, rebuilt with `scripts/build-boundaries.sh`.
+- Date filter (all time, last 12 months, any year or a custom range) applied to the map, search and every list.
 - Life list with year filter and lifers per year.
 - Works on desktop and mobile.
 
@@ -24,6 +26,10 @@ npm run build    # production build in dist/
 Stack: Vite, Preact, TypeScript, MapLibre GL (OpenFreeMap tiles), fflate, Papa Parse.
 
 ## Data sources
-- Map: © OpenStreetMap contributors, tiles by OpenFreeMap.
+- Map: © OpenStreetMap contributors, tiles by OpenFreeMap. Boundaries: Natural Earth (public domain).
 - Names: eBird export (English), Wikidata and iNaturalist (other languages).
 - Photos: iNaturalist and Wikimedia Commons, freely licensed only.
+
+## Deploy
+Pushes to `main` build and deploy to GitHub Pages via `.github/workflows/deploy.yml`
+(enable it under Settings → Pages → Source: GitHub Actions). Pages on a private repo needs GitHub Pro.

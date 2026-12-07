@@ -120,3 +120,45 @@ export function listRegions(ds: Dataset, locale = 'en'): RegionInfo[] {
   }
   return out;
 }
+
+/** A date range filter; dates are ISO yyyy-mm-dd, both ends inclusive, empty = open. */
+export interface DateRange {
+  from: string;
+  to: string;
+}
+
+/**
+ * Returns a dataset restricted to observations inside the range, with species aggregates,
+ * locations and checklists recomputed. Returns the input unchanged for an open range.
+ */
+export function filterByDate(ds: Dataset, range: DateRange): Dataset {
+  if (!range.from && !range.to) return ds;
+  const from = range.from || '0000';
+  const to = range.to || '9999';
+  const observations = ds.observations.filter((o) => o.date >= from && o.date <= to);
+  const species: Record<string, Species> = {};
+  const locIds = new Set<string>();
+  const clIds = new Set<string>();
+  const spLocs = new Map<string, Set<string>>();
+  for (const o of observations) {
+    locIds.add(o.locationId);
+    clIds.add(o.checklistId);
+    const base = ds.species[o.speciesKey];
+    if (!base) continue;
+    let sp = species[o.speciesKey];
+    if (!sp) {
+      sp = species[o.speciesKey] = { ...base, observationCount: 0, firstDate: o.date, lastDate: o.date, locationIds: [] };
+      spLocs.set(o.speciesKey, new Set());
+    }
+    sp.observationCount++;
+    if (o.date < sp.firstDate) sp.firstDate = o.date;
+    if (o.date > sp.lastDate) sp.lastDate = o.date;
+    spLocs.get(o.speciesKey)!.add(o.locationId);
+  }
+  for (const [k, s] of spLocs) species[k].locationIds = [...s];
+  const locations: Record<string, Location> = {};
+  for (const id of locIds) if (ds.locations[id]) locations[id] = ds.locations[id];
+  const checklists: Record<string, Checklist> = {};
+  for (const id of clIds) if (ds.checklists[id]) checklists[id] = ds.checklists[id];
+  return { ...ds, observations, species, locations, checklists };
+}

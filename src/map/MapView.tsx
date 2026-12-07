@@ -4,12 +4,24 @@ import * as maplibregl from 'maplibre-gl';
 import type { GeoJSONSource, LngLatBoundsLike, MapLayerMouseEvent } from 'maplibre-gl';
 import type * as GeoJSON from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { dataset, selection, select, type Selection } from '../ui/state';
+// MapLibre resolves its worker next to its own module, which breaks once bundled; point it at the emitted file.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+maplibregl.setWorkerUrl(workerUrl);
+import { view, selection, select, type Selection } from '../ui/state';
 import { locationsInRegion } from '../data/query';
+import { loadAdmin1For, loadCountries } from './boundaries';
 import type { Dataset, Location } from '../data/types';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
 const ACCENT = '#c2410c';
+const FALLBACK_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {},
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#e8edf2' } }],
+};
+/** Zoom level at which clicks pick regions (admin-1) instead of countries. */
+const ADMIN1_ZOOM = 4.5;
 
 function speciesCountByLocation(ds: Dataset): Map<string, number> {
   const sets = new Map<string, Set<string>>();
@@ -79,6 +91,15 @@ export function MapView() {
       zoom: 2.5,
       attributionControl: { compact: true },
     });
+    // If the basemap cannot load (offline, blocked, provider down), fall back to a plain
+    // background so points and boundaries still work.
+    let fellBack = false;
+    map.on('error', (e) => {
+      if (fellBack || map.isStyleLoaded()) return;
+      console.warn('Basemap failed, using fallback style', e.error);
+      fellBack = true;
+      map.setStyle(FALLBACK_STYLE);
+    });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
     map.addControl(new maplibregl.GeolocateControl({}), 'bottom-right');
 
@@ -95,6 +116,32 @@ export function MapView() {
         clusterMaxZoom: 13,
       });
       map.addSource('sel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addSource('countries', { type: 'geojson', generateId: true, data: { type: 'FeatureCollection', features: [] } });
+      map.addSource('admin1', { type: 'geojson', generateId: true, data: { type: 'FeatureCollection', features: [] } });
+      loadCountries().then((fc) => (map.getSource('countries') as GeoJSONSource | undefined)?.setData(fc));
+
+      // Boundaries: only places with data are tinted and clickable (filters set in the effect below).
+      const none = ['in', ['get', 'code'], ['literal', []]] as maplibregl.FilterSpecification;
+      map.addLayer({
+        id: 'countries-fill', type: 'fill', source: 'countries', maxzoom: ADMIN1_ZOOM, filter: none,
+        paint: { 'fill-color': '#1e3a5f', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.14, 0.05] },
+      });
+      map.addLayer({
+        id: 'admin1-fill', type: 'fill', source: 'admin1', minzoom: ADMIN1_ZOOM, filter: none,
+        paint: { 'fill-color': '#1e3a5f', 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.12, 0.04] },
+      });
+      map.addLayer({
+        id: 'admin1-line', type: 'line', source: 'admin1', minzoom: ADMIN1_ZOOM, filter: none,
+        paint: { 'line-color': '#1e3a5f', 'line-opacity': 0.35, 'line-width': 1 },
+      });
+      map.addLayer({
+        id: 'region-sel', type: 'line', source: 'admin1', filter: none,
+        paint: { 'line-color': '#111', 'line-width': 2.5 },
+      });
+      map.addLayer({
+        id: 'country-sel', type: 'line', source: 'countries', filter: none,
+        paint: { 'line-color': '#111', 'line-width': 2.5 },
+      });
 
       map.addLayer({
         id: 'clusters',
@@ -147,6 +194,26 @@ export function MapView() {
         const id = e.features?.[0]?.properties?.id;
         if (id) select({ kind: 'location', id });
       });
+      // Click on the map outside the points: pick the country (zoomed out) or region (zoomed in).
+      map.on('click', (e) => {
+        if (map.queryRenderedFeatures(e.point, { layers: ['clusters', 'points'] }).length) return;
+        const layer = map.getZoom() >= ADMIN1_ZOOM ? 'admin1-fill' : 'countries-fill';
+        const code = map.queryRenderedFeatures(e.point, { layers: [layer] })[0]?.properties?.code;
+        if (code) select({ kind: 'region', code });
+      });
+      const hover: Record<string, string | number | undefined> = {};
+      for (const [layer, src] of [['countries-fill', 'countries'], ['admin1-fill', 'admin1']] as const) {
+        map.on('mousemove', layer, (e: MapLayerMouseEvent) => {
+          const id = e.features?.[0]?.id;
+          if (hover[src] !== undefined) map.setFeatureState({ source: src, id: hover[src]! }, { hover: false });
+          hover[src] = id;
+          if (id !== undefined) map.setFeatureState({ source: src, id }, { hover: true });
+        });
+        map.on('mouseleave', layer, () => {
+          if (hover[src] !== undefined) map.setFeatureState({ source: src, id: hover[src]! }, { hover: false });
+          hover[src] = undefined;
+        });
+      }
       for (const l of ['clusters', 'points']) {
         map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
         map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
@@ -154,7 +221,7 @@ export function MapView() {
 
       // React to data + selection changes.
       const dispose = effect(() => {
-        const ds = dataset.value;
+        const ds = view.value;
         const sel = selection.value;
         if (!ds) {
           (map.getSource('locs') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
@@ -167,7 +234,17 @@ export function MapView() {
         if (dsChanged) {
           counts = speciesCountByLocation(ds);
           lastDs = ds;
+          const ccs = [...new Set(Object.values(ds.locations).map((l) => l.countryCode).filter(Boolean))];
+          const rcs = [...new Set(Object.values(ds.locations).map((l) => l.regionCode).filter((c) => c.includes('-')))];
+          const inList = (codes: string[]) => ['in', ['get', 'code'], ['literal', codes]] as maplibregl.FilterSpecification;
+          map.setFilter('countries-fill', inList(ccs));
+          map.setFilter('admin1-fill', inList(rcs));
+          map.setFilter('admin1-line', inList(rcs));
+          loadAdmin1For(ccs).then((fc) => (map.getSource('admin1') as GeoJSONSource | undefined)?.setData(fc));
         }
+        const selCode = sel?.kind === 'region' ? sel.code : '';
+        map.setFilter('region-sel', ['==', ['get', 'code'], selCode.includes('-') ? selCode : '__none']);
+        map.setFilter('country-sel', ['==', ['get', 'code'], selCode && !selCode.includes('-') ? selCode : '__none']);
         // Only rebuild the clustered source (and refit) when the filtered set changes, so
         // opening a location, the life list or settings does not reset the map.
         const key = filterKey(sel);

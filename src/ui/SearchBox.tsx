@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { dataset, regions, select, settings } from './state';
+import { view, regions, select, settings } from './state';
 import { infoCache } from './useSpeciesInfo';
 import { countryName, plural } from './format';
+import { regionName } from '../map/boundaries';
 import { displayName } from '../enrich/enrich';
 
 type Hit =
@@ -28,7 +29,7 @@ export function SearchBox() {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const ds = dataset.value;
+  const ds = view.value;
   const cache = infoCache.value;
   const langs = settings.value.languages;
 
@@ -57,14 +58,14 @@ export function SearchBox() {
         out.push({
           kind: 'region',
           code: r.code,
-          title: r.kind === 'country' ? r.name : `${r.code}`,
+          title: r.name,
           sub: `${r.kind === 'country' ? 'Country' : 'Region in ' + countryName(r.countryCode)} · ${plural(r.speciesCount, 'species', 'species')}`,
           score: s + 3,
         });
     }
     for (const { l, name } of index.locations) {
       const s = score(name, nq);
-      if (s) out.push({ kind: 'location', id: l.id, title: l.name, sub: `${l.county ? l.county + ', ' : ''}${l.regionCode}`, score: s });
+      if (s) out.push({ kind: 'location', id: l.id, title: l.name, sub: `${l.county ? l.county + ', ' : ''}${regionName(l.regionCode)}`, score: s });
     }
     return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, 30);
   }, [q, ds, index, cache, langs.join(',')]);

@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'preact/hooks';
 import type { Dataset, Location } from '../data/types';
 import { locationsInRegion, sightingsOfSpecies, speciesAtLocations } from '../data/query';
-import { back, dataset, history, regions, select, selection } from './state';
+import { back, dataset, dateRange, view, history, regions, select, selection } from './state';
 import { SpeciesHero, SpeciesRow, speciesMeta } from './SpeciesCard';
 import { countryName, fmtDate, plural } from './format';
 import { SettingsPanel } from './Settings';
+import { regionName } from '../map/boundaries';
 
 export function Panel() {
   const sel = selection.value;
-  const ds = dataset.value;
+  const ds = view.value;
   const [expanded, setExpanded] = useState(false);
   if (!sel || !ds) return null;
   return (
@@ -64,7 +65,7 @@ function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
     }
     return [...m.values()].sort((a, b) => b.n - a.n || b.last.localeCompare(a.last));
   }, [sightings]);
-  if (!sp) return <p class="muted">Species not found.</p>;
+  if (!sp) return <p class="muted">{dateRange.value.from || dateRange.value.to ? 'Not seen in the selected period.' : 'Species not found.'}</p>;
   const countries = new Set(byLoc.map((l) => l.loc.countryCode));
   // A loop, not Math.max(...arr): spreading thousands of sightings can overflow the call stack.
   let maxCount = 0;
@@ -93,7 +94,7 @@ function SpeciesPanel({ ds, speciesKey }: { ds: Dataset; speciesKey: string }) {
               <span class="thumb">📍</span>
               <span class="txt">
                 <span class="t">{loc.name}</span>
-                <span class="s">{[loc.county, loc.regionCode].filter(Boolean).join(', ')}</span>
+                <span class="s">{[loc.county, regionName(loc.regionCode)].filter(Boolean).join(', ')}</span>
               </span>
               <span class="meta">{plural(n, 'time')}<br />{fmtDate(last)}</span>
             </button>
@@ -169,7 +170,7 @@ function LocationPanel({ ds, id }: { ds: Dataset; id: string }) {
   const loc = ds.locations[id];
   const ids = useMemo(() => [id], [id]);
   const checklists = useMemo(() => Object.values(ds.checklists).filter((c) => c.locationId === id), [ds, id]);
-  if (!loc) return <p class="muted">Location not found.</p>;
+  if (!loc) return <p class="muted">{dateRange.value.from || dateRange.value.to ? 'No checklists here in the selected period.' : 'Location not found.'}</p>;
   const dates = checklists.map((c) => c.date).sort();
   return (
     <>
@@ -177,7 +178,7 @@ function LocationPanel({ ds, id }: { ds: Dataset; id: string }) {
         <h2>{loc.name}</h2>
         <div class="crumbs">
           {loc.county && <span>{loc.county}</span>}
-          {loc.regionCode.includes('-') && <a onClick={() => select({ kind: 'region', code: loc.regionCode })}>{loc.regionCode}</a>}
+          {loc.regionCode.includes('-') && <a onClick={() => select({ kind: 'region', code: loc.regionCode })}>{regionName(loc.regionCode)}</a>}
           <a onClick={() => select({ kind: 'region', code: loc.countryCode })}>{countryName(loc.countryCode)}</a>
         </div>
         <div class="links">
@@ -206,7 +207,7 @@ function RegionPanel({ ds, code }: { ds: Dataset; code: string }) {
   return (
     <>
       <div class="place-head">
-        <h2>{isCountry ? countryName(code) : code}</h2>
+        <h2>{isCountry ? countryName(code) : regionName(code)}</h2>
         <div class="crumbs">
           {!isCountry && <a onClick={() => select({ kind: 'region', code: code.split('-')[0] })}>{countryName(code.split('-')[0])}</a>}
           {isCountry ? 'Country' : 'Region'}
@@ -217,7 +218,7 @@ function RegionPanel({ ds, code }: { ds: Dataset; code: string }) {
         <div class="chips">
           {subRegions.map((r) => (
             <button key={r.code} class="chip" onClick={() => select({ kind: 'region', code: r.code })}>
-              {r.code} <small>{r.speciesCount}</small>
+              {r.name} <small>{r.speciesCount}</small>
             </button>
           ))}
         </div>
@@ -240,7 +241,7 @@ function LifeList({ ds }: { ds: Dataset }) {
     }
     return [...m].map(([k, v]) => ({ sp: ds.species[k], ...v })).filter((r) => r.sp).sort((a, b) => a.sp.taxonOrder - b.sp.taxonOrder);
   }, [ds, year]);
-  const newThisPeriod = year === 'all' ? null : rows.filter((r) => r.sp.firstDate.startsWith(year)).length;
+  const newThisPeriod = year === 'all' ? null : rows.filter((r) => (dataset.value?.species[r.sp.key]?.firstDate ?? '').startsWith(year)).length;
   return (
     <>
       <div class="list-head">

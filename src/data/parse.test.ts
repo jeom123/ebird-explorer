@@ -118,3 +118,20 @@ describe('query', () => {
     expect(regions.find((r) => r.code === 'SE-M')!.kind).toBe('region');
   });
 });
+
+import { filterByDate } from './query';
+describe('filterByDate', () => {
+  it('restricts observations and recomputes aggregates', () => {
+    const ds = parseEbirdCsv(SAMPLE_CSV, 'x.csv');
+    const years = [...new Set(ds.observations.map((o) => o.date.slice(0, 4)))].sort();
+    const y = years[years.length - 1];
+    const f = filterByDate(ds, { from: `${y}-01-01`, to: `${y}-12-31` });
+    expect(f.observations.length).toBeGreaterThan(0);
+    expect(f.observations.every((o) => o.date.startsWith(y))).toBe(true);
+    for (const sp of Object.values(f.species)) {
+      expect(sp.firstDate.startsWith(y)).toBe(true);
+      expect(sp.locationIds.every((id) => f.locations[id])).toBe(true);
+    }
+    expect(filterByDate(ds, { from: '', to: '' })).toBe(ds);
+  });
+});
