@@ -30,6 +30,14 @@ Stack: Vite, Preact, TypeScript, MapLibre GL (OpenFreeMap tiles), fflate, Papa P
 - Names: eBird export (English), Wikidata and iNaturalist (other languages).
 - Photos: iNaturalist and Wikimedia Commons, freely licensed only.
 
+## Install as an app
+EBird Explorer is an installable web app (PWA): open it in Chrome/Edge/Safari and choose *Install* /
+*Add to Home Screen*. It then runs in its own window, works offline with your imported data, and
+caches map tiles and photos you have viewed. No app store or signing needed.
+
 ## Deploy
 Pushes to `main` build and deploy to GitHub Pages via `.github/workflows/deploy.yml`
 (enable it under Settings → Pages → Source: GitHub Actions). Pages on a private repo needs GitHub Pro.
+
+Any static web host works too (needs HTTPS): upload the contents of `dist/`. `public/.htaccess`
+sets the right MIME types on Apache hosts.

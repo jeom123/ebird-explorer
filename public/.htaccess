@@ -1,0 +1,9 @@
+# For Apache web hosts: serve module workers and the manifest with the right types,
+# and never cache the service worker itself so updates reach installed apps.
+AddType text/javascript .mjs
+AddType application/manifest+json .webmanifest
+<IfModule mod_headers.c>
+  <FilesMatch "^(sw\.js|registerSW\.js|index\.html|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
