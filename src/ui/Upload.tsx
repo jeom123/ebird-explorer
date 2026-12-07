@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
-import { parseEbirdFile } from '../data/parse';
-import { saveDataset } from '../data/store';
+import { importFile } from '../data/importFile';
 import { dataset, select } from './state';
 
 export function Upload() {
@@ -13,11 +12,9 @@ export function Upload() {
     setBusy(true);
     setErr(null);
     try {
-      const ds = await parseEbirdFile(file, file.name);
+      const ds = await importFile(file);
       select(null);
       dataset.value = ds;
-      // Saving can fail (quota, private browsing); the data is still usable this session.
-      saveDataset(ds).catch(() => alert('Your data could not be saved in this browser and must be imported again next time.'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {

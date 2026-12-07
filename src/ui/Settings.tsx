@@ -1,6 +1,6 @@
 import { LANGUAGES } from '../enrich/languages';
-import { clearDataset, saveDataset, saveSettings } from '../data/store';
-import { parseEbirdFile } from '../data/parse';
+import { clearDataset, saveSettings } from '../data/store';
+import { importFile } from '../data/importFile';
 import { dataset, select, settings } from './state';
 import { fmtDate, plural } from './format';
 
@@ -28,10 +28,9 @@ export function SettingsPanel() {
   async function replace(file: File | undefined) {
     if (!file) return;
     try {
-      const next = await parseEbirdFile(file, file.name);
+      const next = await importFile(file);
       select(null);
       dataset.value = next;
-      saveDataset(next).catch(() => alert('Your data could not be saved in this browser and must be imported again next time.'));
     } catch (e) {
       alert(e instanceof Error ? e.message : String(e));
     }
