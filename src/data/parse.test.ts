@@ -135,3 +135,12 @@ describe('filterByDate', () => {
     expect(filterByDate(ds, { from: '', to: '' })).toBe(ds);
   });
 });
+
+describe('region codes', () => {
+  it('treats a trailing dash (country without subdivisions) as the country', () => {
+    const csv = SAMPLE_CSV.replace(/,SE-M,/, ',SG-,');
+    const ds = parseEbirdCsv(csv, 'x.csv');
+    const sg = Object.values(ds.locations).find((l) => l.countryCode === 'SG');
+    expect(sg?.regionCode).toBe('SG');
+  });
+});

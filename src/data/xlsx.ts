@@ -112,3 +112,22 @@ export function readXlsx(entries: Record<string, Uint8Array>, markerColumn: stri
   }
   return null;
 }
+
+/**
+ * Some tools save a CSV into a spreadsheet without splitting it, leaving each whole CSV line in
+ * column A. Returns that text if the sheet looks like it (first non-empty cell starts with the
+ * marker followed by a comma), else null.
+ */
+export function readXlsxAsCsvLines(entries: Record<string, Uint8Array>, markerColumn: string): string | null {
+  const dec = new TextDecoder('utf-8');
+  const shared = parseSharedStrings(entries['xl/sharedStrings.xml'] && dec.decode(entries['xl/sharedStrings.xml']));
+  const sheets = Object.keys(entries).filter((n) => /^xl\/worksheets\/[^/]+\.xml$/.test(n)).sort();
+  const marker = markerColumn.toLowerCase() + ',';
+  for (const name of sheets) {
+    const grid = parseSheet(dec.decode(entries[name]), shared);
+    const first = grid.find((r) => (r[0] ?? '').trim());
+    if (!first || !first[0].trim().toLowerCase().startsWith(marker)) continue;
+    return grid.map((r) => r.filter((c) => c !== '').join(',')).join('\n');
+  }
+  return null;
+}

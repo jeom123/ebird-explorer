@@ -53,5 +53,8 @@ export function SpeciesRow({ sp, meta }: { sp: Species; meta?: string }) {
 }
 
 export function speciesMeta(count: number, first: string, last: string): string {
-  return first === last ? `${plural(count, 'obs', 'obs')} · ${fmtDate(first)}` : `${plural(count, 'obs', 'obs')} · ${first.slice(0, 4)}–${last.slice(0, 4)}`;
+  const n = plural(count, 'obs', 'obs');
+  if (first === last) return `${n} · ${fmtDate(first)}`;
+  const [y1, y2] = [first.slice(0, 4), last.slice(0, 4)];
+  return `${n} · ${y1 === y2 ? y1 : `${y1}–${y2}`}`;
 }

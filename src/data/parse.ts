@@ -1,6 +1,7 @@
 import Papa from 'papaparse';
 import { unzip } from 'fflate';
-import { readXlsx } from './xlsx';
+import { readXlsx, readXlsxAsCsvLines } from './xlsx';
+import { fixMojibake } from './mojibake';
 import type { Checklist, Dataset, Location, Observation, Species } from './types';
 
 const REQUIRED = [
@@ -50,6 +51,10 @@ async function parseEntries(entries: Record<string, Uint8Array>, fileName: strin
   // The file itself is a spreadsheet (.xlsx is a zip of XML parts).
   if (entries['[Content_Types].xml'] && Object.keys(entries).some((n) => n.startsWith('xl/'))) {
     const table = readXlsx(entries, 'Submission ID');
+    if (!table) {
+      const csv = readXlsxAsCsvLines(entries, 'Submission ID');
+      if (csv) return parseEbirdCsv(csv.split('\n').map(fixMojibake).join('\n'), fileName);
+    }
     if (!table) throw new Error('This spreadsheet does not look like an eBird export (no "Submission ID" column found).');
     return parseEbirdRows(table.fields, table.rows, fileName);
   }
@@ -102,7 +107,8 @@ export function normalizeDate(raw: string | undefined): string | null {
 }
 
 function parseRegion(raw: string): { regionCode: string; countryCode: string } {
-  const s = raw.trim();
+  // eBird writes countries without subdivisions as e.g. "SG-"; treat those as the bare country.
+  const s = raw.trim().replace(/-+$/, '');
   if (!s) return { regionCode: '', countryCode: '' };
   const countryCode = s.split('-')[0].toUpperCase();
   return { regionCode: s.toUpperCase(), countryCode };

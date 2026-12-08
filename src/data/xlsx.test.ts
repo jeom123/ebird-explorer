@@ -24,6 +24,12 @@ describe('xlsx import', () => {
     expect(summary(ds)).toEqual(expected);
   });
 
+  it('reads an .xlsx where each whole CSV line sits in column A', async () => {
+    const lines = new Uint8Array(readFileSync(new URL('./__fixtures__/sample-lines.xlsx', import.meta.url)));
+    const ds = await parseEbirdFile(new Blob([lines]), 'MyEBirdData.xlsx');
+    expect(summary(ds)).toEqual(expected);
+  });
+
   it('reads an .xlsx inside a zip, whatever it is called', async () => {
     const zip = zipSync({ 'export/ebird_1234.xlsx': xlsx, 'readme.txt': strToU8('hello') });
     const ds = await parseEbirdFile(new Blob([zip]), 'ebird.zip');
