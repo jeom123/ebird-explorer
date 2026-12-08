@@ -7,6 +7,7 @@ import { regionNames } from '../map/boundaries';
 export type Selection =
   | { kind: 'species'; key: string }
   | { kind: 'location'; id: string }
+  | { kind: 'cluster'; ids: string[] }
   | { kind: 'region'; code: string }
   | { kind: 'lifelist' }
   | { kind: 'settings' };

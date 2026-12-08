@@ -10,6 +10,7 @@ maplibregl.setWorkerUrl(workerUrl);
 import { view, selection, select, type Selection } from '../ui/state';
 import { locationsInRegion } from '../data/query';
 import { loadAdmin1For, loadCountries } from './boundaries';
+import { SpeciesClusterer, locationSpeciesBits } from './speciesClusters';
 import type { Dataset, Location } from '../data/types';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/positron';
@@ -104,17 +105,29 @@ export function MapView() {
     map.addControl(new maplibregl.GeolocateControl({}), 'bottom-right');
 
     let counts = new Map<string, number>();
+    const clusterer = new SpeciesClusterer();
+    let speciesBits = new Map<string, number[]>();
+    let words = 1;
+    let hasClusters = false;
+    let frame = 0;
+    const refreshClusters = () => {
+      frame = 0;
+      if (!hasClusters) return;
+      const b = map.getBounds();
+      const w = b.getWest(), e = b.getEast();
+      const bbox: [number, number, number, number] =
+        e - w >= 360 ? [-180, -85, 180, 85] : [w, Math.max(b.getSouth(), -85), e, Math.min(b.getNorth(), 85)];
+      (map.getSource('locs') as GeoJSONSource | undefined)?.setData(clusterer.features(bbox, map.getZoom()));
+    };
+    const scheduleRefresh = () => { if (!frame) frame = requestAnimationFrame(refreshClusters); };
+    map.on('move', scheduleRefresh);
+    map.on('moveend', refreshClusters);
     let lastDs: Dataset | null = null;
     let shownKey = '';
 
     map.on('load', () => {
-      map.addSource('locs', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-        cluster: true,
-        clusterRadius: 44,
-        clusterMaxZoom: 13,
-      });
+      // Clustering is done by SpeciesClusterer (labels = distinct species), so this source is plain.
+      map.addSource('locs', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addSource('sel', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
       map.addSource('countries', { type: 'geojson', generateId: true, data: { type: 'FeatureCollection', features: [] } });
       map.addSource('admin1', { type: 'geojson', generateId: true, data: { type: 'FeatureCollection', features: [] } });
@@ -143,52 +156,46 @@ export function MapView() {
         paint: { 'line-color': '#111', 'line-width': 2.5 },
       });
 
+      const isCluster = ['==', ['get', 'cluster'], true] as maplibregl.FilterSpecification;
+      const radius = ['interpolate', ['linear'], ['get', 'n'], 1, 9, 10, 12, 50, 16, 200, 21, 500, 26] as maplibregl.ExpressionSpecification;
       map.addLayer({
         id: 'clusters',
         type: 'circle',
         source: 'locs',
-        filter: ['has', 'point_count'],
-        paint: {
-          'circle-color': '#1e3a5f',
-          'circle-opacity': 0.85,
-          'circle-radius': ['step', ['get', 'point_count'], 14, 10, 18, 50, 23, 200, 28],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#fff',
-        },
-      });
-      map.addLayer({
-        id: 'cluster-count',
-        type: 'symbol',
-        source: 'locs',
-        filter: ['has', 'point_count'],
-        layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
-        paint: { 'text-color': '#fff' },
+        filter: isCluster,
+        paint: { 'circle-color': '#1e3a5f', 'circle-opacity': 0.9, 'circle-radius': radius, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' },
       });
       map.addLayer({
         id: 'points',
         type: 'circle',
         source: 'locs',
-        filter: ['!', ['has', 'point_count']],
-        paint: {
-          'circle-color': ACCENT,
-          'circle-radius': ['interpolate', ['linear'], ['get', 'n'], 1, 6, 50, 10, 200, 14],
-          'circle-stroke-width': 2,
-          'circle-stroke-color': '#fff',
+        filter: ['==', ['get', 'cluster'], false],
+        paint: { 'circle-color': ACCENT, 'circle-radius': radius, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' },
+      });
+      map.addLayer({
+        id: 'species-count',
+        type: 'symbol',
+        source: 'locs',
+        layout: {
+          'text-field': ['to-string', ['get', 'n']],
+          'text-size': ['interpolate', ['linear'], ['get', 'n'], 1, 10, 100, 12, 500, 13],
+          'text-font': ['Noto Sans Bold'],
+          'text-allow-overlap': true,
+          'text-ignore-placement': true,
         },
+        paint: { 'text-color': '#fff' },
       });
       map.addLayer({
         id: 'sel-ring',
         type: 'circle',
         source: 'sel',
-        paint: { 'circle-radius': 16, 'circle-color': 'transparent', 'circle-stroke-width': 3, 'circle-stroke-color': '#111' },
+        paint: { 'circle-radius': ['+', radius, 4], 'circle-color': 'transparent', 'circle-stroke-width': 3, 'circle-stroke-color': '#111' },
       });
 
-      map.on('click', 'clusters', async (e: MapLayerMouseEvent) => {
-        const f = e.features?.[0];
-        if (!f) return;
-        const src = map.getSource('locs') as GeoJSONSource;
-        const zoom = await src.getClusterExpansionZoom(f.properties.cluster_id);
-        map.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
+      // Tapping a cluster lists its species; only zooming splits clusters into places.
+      map.on('click', 'clusters', (e: MapLayerMouseEvent) => {
+        const id = e.features?.[0]?.properties?.cluster_id;
+        if (id !== undefined) select({ kind: 'cluster', ids: clusterer.leafIds(id) });
       });
       map.on('click', 'points', (e: MapLayerMouseEvent) => {
         const id = e.features?.[0]?.properties?.id;
@@ -224,6 +231,7 @@ export function MapView() {
         const ds = view.value;
         const sel = selection.value;
         if (!ds) {
+          hasClusters = false;
           (map.getSource('locs') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
           (map.getSource('sel') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
           lastDs = null;
@@ -233,6 +241,8 @@ export function MapView() {
         const dsChanged = ds !== lastDs;
         if (dsChanged) {
           counts = speciesCountByLocation(ds);
+          speciesBits = locationSpeciesBits(ds);
+          words = Math.ceil(Object.keys(ds.species).length / 32) || 1;
           lastDs = ds;
           const ccs = [...new Set(Object.values(ds.locations).map((l) => l.countryCode).filter(Boolean))];
           const rcs = [...new Set(Object.values(ds.locations).map((l) => l.regionCode).filter((c) => c.includes('-')))];
@@ -251,12 +261,14 @@ export function MapView() {
         const filterChanged = dsChanged || key !== shownKey;
         shownKey = key;
         const locs = filterChanged ? visibleLocations(ds, sel) : null;
-        if (locs) (map.getSource('locs') as GeoJSONSource).setData(toGeoJSON(locs, counts));
+        if (locs) {
+          clusterer.load(locs, speciesBits, words);
+          hasClusters = true;
+          refreshClusters();
+        }
 
         const selLoc = sel?.kind === 'location' ? ds.locations[sel.id] : undefined;
-        (map.getSource('sel') as GeoJSONSource).setData(
-          selLoc ? toGeoJSON([selLoc], counts) : { type: 'FeatureCollection', features: [] },
-        );
+        (map.getSource('sel') as GeoJSONSource).setData(toGeoJSON(selLoc ? [selLoc] : [], counts));
 
         // easeTo({padding}) makes the padding persistent, so fitBounds must replace it
         // (absolutePadding) rather than add to it, or the padding doubles after a location click.

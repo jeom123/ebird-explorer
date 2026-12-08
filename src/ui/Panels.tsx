@@ -23,6 +23,7 @@ export function Panel() {
       <div class="panel-body">
         {sel.kind === 'species' && <SpeciesPanel key={sel.key} ds={ds} speciesKey={sel.key} />}
         {sel.kind === 'location' && <LocationPanel ds={ds} id={sel.id} />}
+        {sel.kind === 'cluster' && <ClusterPanel ds={ds} ids={sel.ids} />}
         {sel.kind === 'region' && <RegionPanel ds={ds} code={sel.code} />}
         {sel.kind === 'lifelist' && <LifeList ds={ds} />}
         {sel.kind === 'settings' && <SettingsPanel />}
@@ -32,7 +33,7 @@ export function Panel() {
 }
 
 function crumb(kind: string) {
-  return { species: 'Species', location: 'Location', region: 'Region', lifelist: 'Life list', settings: 'Settings' }[kind];
+  return { species: 'Species', location: 'Location', cluster: 'Places', region: 'Region', lifelist: 'Life list', settings: 'Settings' }[kind];
 }
 
 function Stats({ items }: { items: [string, string | number][] }) {
@@ -193,6 +194,40 @@ function LocationPanel({ ds, id }: { ds: Dataset; id: string }) {
           ['Last visit', dates.length ? fmtDate(dates[dates.length - 1]) : '–'],
         ]}
       />
+      <SpeciesList ds={ds} locationIds={ids} />
+    </>
+  );
+}
+
+function ClusterPanel({ ds, ids }: { ds: Dataset; ids: string[] }) {
+  const locs = useMemo(() => ids.map((id) => ds.locations[id]).filter(Boolean), [ds, ids]);
+  const [showPlaces, setShowPlaces] = useState(false);
+  const areas = [...new Set(locs.map((l) => (l.regionCode.includes('-') ? regionName(l.regionCode) : countryName(l.countryCode))))];
+  const checklists = useMemo(() => {
+    const set = new Set(ids);
+    return Object.values(ds.checklists).filter((c) => set.has(c.locationId)).length;
+  }, [ds, ids]);
+  return (
+    <>
+      <div class="place-head">
+        <h2>{plural(locs.length, 'place')}</h2>
+        <div class="crumbs">{areas.slice(0, 4).join(', ')}{areas.length > 4 ? ` and ${areas.length - 4} more` : ''}</div>
+      </div>
+      <Stats items={[['Places', locs.length], ['Checklists', checklists]]} />
+      <button class="chip" onClick={() => setShowPlaces(!showPlaces)}>{showPlaces ? 'Hide places' : 'Show places'}</button>
+      {showPlaces && (
+        <div class="list">
+          {locs.map((l) => (
+            <button key={l.id} class="row" onClick={() => select({ kind: 'location', id: l.id })}>
+              <span class="thumb">📍</span>
+              <span class="txt">
+                <span class="t">{l.name}</span>
+                <span class="s">{[l.county, regionName(l.regionCode)].filter(Boolean).join(', ')}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       <SpeciesList ds={ds} locationIds={ids} />
     </>
   );
