@@ -1,5 +1,6 @@
 import Papa from 'papaparse';
 import { unzip } from 'fflate';
+import { readXlsx } from './xlsx';
 import type { Checklist, Dataset, Location, Observation, Species } from './types';
 
 const REQUIRED = [
@@ -12,6 +13,13 @@ const REQUIRED = [
   'Longitude',
   'Date',
 ] as const;
+
+const KNOWN_COLUMNS = [
+  ...REQUIRED,
+  'Count', 'State/Province', 'County', 'Location', 'Time', 'Protocol', 'Duration (Min)', 'All Obs Reported',
+  'Distance Traveled (km)', 'Area Covered (ha)', 'Number of Observers', 'Breeding Code', 'Observation Details',
+  'Checklist Comments', 'ML Catalog Numbers',
+];
 
 function unzipAsync(data: Uint8Array): Promise<Record<string, Uint8Array>> {
   return new Promise((resolve, reject) => {
@@ -34,12 +42,36 @@ export async function parseEbirdFile(file: File | Blob, fileName: string): Promi
   } catch (e) {
     throw new Error(`Could not read zip file: ${(e as Error).message}`);
   }
-  const names = Object.keys(entries).filter((n) => !n.endsWith('/') && !n.includes('__MACOSX'));
+  return parseEntries(entries, fileName);
+}
+
+/** Finds the eBird data in an unzipped archive: an .xlsx itself, or a CSV/XLSX file inside a zip. */
+async function parseEntries(entries: Record<string, Uint8Array>, fileName: string): Promise<Dataset> {
+  // The file itself is a spreadsheet (.xlsx is a zip of XML parts).
+  if (entries['[Content_Types].xml'] && Object.keys(entries).some((n) => n.startsWith('xl/'))) {
+    const table = readXlsx(entries, 'Submission ID');
+    if (!table) throw new Error('This spreadsheet does not look like an eBird export (no "Submission ID" column found).');
+    return parseEbirdRows(table.fields, table.rows, fileName);
+  }
+  const names = Object.keys(entries).filter((n) => !n.endsWith('/') && !n.includes('__MACOSX') && !/(^|\/)\./.test(n));
   const base = (n: string) => n.split('/').pop()!.toLowerCase();
-  const csvName =
-    names.find((n) => base(n) === 'myebirddata.csv') ?? names.find((n) => base(n).endsWith('.csv'));
-  if (!csvName) throw new Error('The zip file does not contain MyEBirdData.csv');
-  return parseEbirdCsv(decodeUtf8(entries[csvName]), fileName);
+  // Prefer files that look like the eBird export by name, then any CSV/XLSX, largest first.
+  const bySize = (a: string, b: string) => entries[b].length - entries[a].length;
+  const candidates = [
+    ...names.filter((n) => /myebirddata.*\.(csv|xlsx)$/.test(base(n))),
+    ...names.filter((n) => /\.(csv|xlsx|txt)$/.test(base(n))).sort(bySize),
+  ];
+  let lastErr: Error | null = null;
+  for (const n of [...new Set(candidates)]) {
+    try {
+      if (base(n).endsWith('.xlsx')) return await parseEntries(await unzipAsync(entries[n]), fileName);
+      return parseEbirdCsv(decodeUtf8(entries[n]), fileName);
+    } catch (e) {
+      lastErr = e as Error;
+    }
+  }
+  if (lastErr) throw lastErr;
+  throw new Error(`No eBird data (CSV or XLSX) found in the zip. Files in it: ${names.slice(0, 5).join(', ') || 'none'}`);
 }
 
 /** "07:30 AM" -> "07:30"; "7:05 PM" -> "19:05"; empty -> null. */
@@ -108,7 +140,22 @@ export function parseEbirdCsv(text: string, fileName: string): Dataset {
     skipEmptyLines: true,
     transformHeader: (h) => h.trim(),
   });
-  const fields = parsed.meta.fields ?? [];
+  return parseEbirdRows(parsed.meta.fields ?? [], parsed.data, fileName);
+}
+
+export function parseEbirdRows(rawFields: string[], rawData: Record<string, string>[], fileName: string): Dataset {
+  // Match column names case-insensitively, so small header differences between export formats don't break import.
+  const canon = new Map(KNOWN_COLUMNS.map((c) => [c.toLowerCase(), c]));
+  const rename = new Map(rawFields.map((f) => [f, canon.get(f.trim().toLowerCase()) ?? f.trim()]));
+  const fields = [...rename.values()];
+  const needsRename = rawFields.some((f) => rename.get(f) !== f);
+  const data = needsRename
+    ? rawData.map((r) => {
+        const o: Record<string, string> = {};
+        for (const k in r) o[rename.get(k) ?? k] = r[k];
+        return o;
+      })
+    : rawData;
   const missing = REQUIRED.filter((c) => !fields.includes(c));
   if (missing.length > 0) {
     throw new Error(
@@ -123,7 +170,7 @@ export function parseEbirdCsv(text: string, fileName: string): Dataset {
   const speciesLocs: Record<string, Set<string>> = {};
   let skippedNonSpecies = 0;
 
-  for (const row of parsed.data) {
+  for (const row of data) {
     const sci = (row['Scientific Name'] ?? '').trim();
     const rawCommon = (row['Common Name'] ?? '').trim();
     const checklistId = (row['Submission ID'] ?? '').trim();

@@ -32,10 +32,10 @@ export function Upload() {
       >
         <h1>eBird Explorer</h1>
         <p>Explore every bird you have logged, on a map.</p>
-        <span class="btn primary">{busy ? 'Reading…' : 'Choose your eBird file (.csv or .zip)'}</span>
+        <span class="btn primary">{busy ? 'Reading…' : 'Choose your eBird file'}</span>
         <input type="file" hidden onChange={(e) => handle((e.target as HTMLInputElement).files?.[0])} />
         <p class="muted small">
-          Choose the CSV or zip file from <a href="https://ebird.org/downloadMyData" target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>eBird → Download my data</a> (usually MyEBirdData.csv).
+          Choose the file (CSV, XLSX or zip) from <a href="https://ebird.org/downloadMyData" target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>eBird → Download my data</a>.
           Everything stays in your browser.
         </p>
         {err && <p class="error">{err}</p>}
